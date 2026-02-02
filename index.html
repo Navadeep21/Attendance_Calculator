@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Attendance Tracker — Calendar</title>
+  <style>
+    :root{ --bg:#f3f6f9; --card:#fff; --muted:#6b7280; --accent:#0590ff; --success:#16a34a; --danger:#ff3b30; --radius:12px; }
+    html,body{height:100%;margin:0}
+    body{font-family: 'Segoe UI', system-ui, -apple-system, Roboto, "Helvetica Neue", Arial; background:linear-gradient(180deg,#eef3f8 0%,var(--bg) 100%); color:#111; padding:20px}
+    .app{max-width:1000px;margin:0 auto}
+    header{display:flex;align-items:center;gap:16px;margin-bottom:18px}
+    .logo{width:56px;height:56px;border-radius:12px;background:linear-gradient(135deg,var(--accent),#0066cc);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700}
+    h1{margin:0;font-size:20px}
+    .lead{margin:0;color:var(--muted);font-size:13px}
+
+    .card{background:var(--card);padding:16px;border-radius:var(--radius);box-shadow:0 8px 22px rgba(12,20,40,0.06)}
+    .controls{display:flex;gap:10px;align-items:center}
+    .controls input[type=text]{flex:1;padding:10px;border-radius:8px;border:1px solid #e6eef6}
+    .btn{background:var(--accent);color:#fff;padding:10px 12px;border-radius:8px;border:none;cursor:pointer;display:inline-flex;align-items:center;gap:8px}
+    .btn.alt{background:transparent;border:1px solid rgba(5,144,255,0.14);color:var(--accent)}
+    .btn.icon{width:40px;height:40px;padding:8px;border-radius:10px;justify-content:center}
+
+    .grid{display:grid;grid-template-columns:1fr 380px;gap:16px;margin-top:16px}
+    @media(max-width:900px){.grid{grid-template-columns:1fr}}
+
+    /* Subject list */
+    .subjects{display:flex;flex-direction:column;gap:12px}
+    .subject{display:flex;justify-content:space-between;align-items:flex-start;padding:12px;border-radius:10px;border:1px solid rgba(3,10,25,0.04);background:linear-gradient(180deg,#fff,#fbfdff)}
+    .subject-left{display:flex;flex-direction:column;gap:6px}
+    .subject-title{font-weight:600}
+    .muted{color:var(--muted);font-size:13px}
+    .actions{display:flex;gap:8px;align-items:center}
+    .small{font-size:12px}
+
+    /* Buttons inside subject */
+    .action-btn{width:40px;height:36px;border-radius:8px;border:none;cursor:pointer;display:inline-grid;place-items:center}
+    .present{background:linear-gradient(180deg,rgba(22,163,74,0.14),rgba(22,163,74,0.06));color:var(--success);border:1px solid rgba(22,163,74,0.12)}
+    .absent{background:linear-gradient(180deg,rgba(255,59,48,0.12),rgba(255,59,48,0.06));color:var(--danger);border:1px solid rgba(255,59,48,0.12)}
+    .noclass{background:#f3f4f6;color:#111;border:1px solid rgba(3,10,25,0.03)}
+    .icon-sm{width:18px;height:18px}
+
+    /* right column (details) */
+    .details{padding:12px;border-radius:10px;border:1px solid rgba(3,10,25,0.04);background:#fff}
+    .details h3{margin:0 0 8px 0}
+
+    /* calendar */
+    .calHeader{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+    .calGrid{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+    .dayName{font-size:12px;color:var(--muted);text-align:center}
+    .dayCell{height:68px;border-radius:8px;border:1px dashed transparent;padding:6px;background:#fbfdff;display:flex;flex-direction:column;justify-content:space-between}
+    .dateNum{font-size:13px;font-weight:600}
+    .dayCell.empty{background:transparent;border:none}
+    .statusDot{width:12px;height:12px;border-radius:999px;display:inline-block}
+    .statusPresent{background:var(--success)}
+    .statusAbsent{background:var(--danger)}
+    .statusNo{background:#94a3b8}
+
+    .historyList{margin-top:10px;display:flex;flex-wrap:wrap;gap:8px}
+    .chip{padding:6px 8px;border-radius:999px;background:#f6f8fa;border:1px solid rgba(3,10,25,0.04);display:inline-flex;gap:8px;align-items:center}
+
+    footer.note{margin-top:12px;color:var(--muted);font-size:12px;text-align:center}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="logo">AT</div>
+      <div>
+        <h1>Attendance Tracker</h1>
+        <p class="lead">Per-subject monthly calendar. Offline & local only.</p>
+      </div>
+    </header>
+
+    <div class="card">
+      <div class="controls">
+        <input id="subjectName" type="text" placeholder="Add subject (e.g. Mathematics)">
+        <button id="addBtn" class="btn">Add</button>
+        <button id="clearAll" class="btn alt">Clear All</button>
+      </div>
+
+      <div class="grid">
+        <div>
+          <div style="margin-top:14px;" id="subjectsContainer" class="subjects"></div>
+        </div>
+
+        <aside class="details" id="detailsPane">
+          <h3 id="detailsTitle">Select a subject</h3>
+          <div id="detailsBody" class="small muted">Click a subject to view the calendar and history for a month. You can also mark days directly in the calendar.</div>
+        </aside>
+      </div>
+
+      <footer class="note">Data stored locally in your browser (localStorage). No external import/export — data stays here for easy handling.</footer>
+    </div>
+  </div>
+
+<script>
+/* Data model: subjects = [{name, history:[{date:'YYYY-MM-DD', type:'present'|'absent'|'no'}], present, absent, total}] */
+let subjects = JSON.parse(localStorage.getItem('subjects') || '[]');
+
+function save(){ localStorage.setItem('subjects', JSON.stringify(subjects)); }
+
+function recalcCounts(subject){
+  subject.present = 0; subject.absent = 0; subject.total = 0;
+  (subject.history||[]).forEach(h=>{
+    if(h.type === 'present'){ subject.present++; subject.total++; }
+    else if(h.type === 'absent'){ subject.absent++; subject.total++; }
+    // 'no' does not count toward total by default
+  });
+}
+
+function addSubject(){
+  const el = document.getElementById('subjectName');
+  const name = (el.value||'').trim();
+  if(!name) { alert('Enter subject name'); return; }
+  subjects.push({name, history:[], present:0, absent:0, total:0});
+  el.value = '';
+  save(); renderSubjects();
+}
+
+function deleteSubject(i){
+  if(!confirm('Delete "' + subjects[i].name + '" and its data?')) return;
+  subjects.splice(i,1); save(); renderSubjects(); clearDetails();
+}
+
+function resetSubject(i){
+  if(!confirm('Reset counts for "' + subjects[i].name + '"?')) return;
+  subjects[i].history = []; recalcCounts(subjects[i]); save(); renderSubjects(); if(currentSubjectIndex===i) showDetails(i,currentMonth,currentYear);
+}
+
+function clearAll(){ if(!confirm('Clear all subjects and data?')) return; subjects=[]; save(); renderSubjects(); clearDetails(); }
+
+// Ensure date string in YYYY-MM-DD
+function todayStr(){ return (new Date()).toISOString().slice(0,10); }
+
+// mark a subject for today's date via quick buttons
+function quickMark(i,type){
+  markForDate(i, todayStr(), type);
+}
+
+// mark or update an entry for a specific date
+function markForDate(i, date, type){
+  const s = subjects[i];
+  s.history = s.history || [];
+  const idx = s.history.findIndex(h=>h.date === date);
+  if(idx >= 0){
+    // replace: adjust history entry
+    s.history[idx].type = type;
+  } else {
+    s.history.push({date, type});
+  }
+  // keep sorted by date asc
+  s.history.sort((a,b)=> a.date.localeCompare(b.date));
+  recalcCounts(s);
+  save();
+  renderSubjects();
+  if(currentSubjectIndex===i) showDetails(i,currentMonth,currentYear);
+}
+
+// build subjects list
+function renderSubjects(){
+  const container = document.getElementById('subjectsContainer');
+  container.innerHTML = '';
+  subjects.forEach((s,i)=>{
+    const el = document.createElement('div'); el.className='subject';
+    el.innerHTML = `
+      <div class="subject-left">
+        <div style="display:flex;gap:8px;align-items:center">
+          <div style="width:8px;height:36px;border-radius:6px;background:linear-gradient(180deg,var(--accent),#0066cc)"></div>
+          <div>
+            <div class="subject-title" style="cursor:pointer" data-index="${i}">${escapeHtml(s.name)}</div>
+            <div class="muted small">Present: ${s.present} · Absent: ${s.absent} · Total: ${s.total}</div>
+          </div>
+        </div>
+        <div class="historyList">
+          ${(s.history||[]).slice(-6).reverse().map(h=>`<div class="chip"><span class="statusDot ${h.type==='present'? 'statusPresent':(h.type==='absent'?'statusAbsent':'statusNo')}"></span><span class="small">${h.date}</span></div>`).join('')}
+        </div>
+      </div>
+      <div class="actions">
+        <button title="Present" class="action-btn present" onclick="quickMark(${i}, 'present')">✓</button>
+        <button title="Absent" class="action-btn absent" onclick="quickMark(${i}, 'absent')">✕</button>
+        <button title="No class" class="action-btn noclass" onclick="quickMark(${i}, 'no')">—</button>
+        <button title="Reset" class="action-btn" onclick="resetSubject(${i})">⟳</button>
+        <button title="Delete" class="action-btn" onclick="deleteSubject(${i})">🗑</button>
+      </div>
+    `;
+    container.appendChild(el);
+  });
+  // wire subject title clicks to open details
+  container.querySelectorAll('.subject-title').forEach(n=> n.addEventListener('click', ()=>{
+    const idx = Number(n.getAttribute('data-index'));
+    openDetails(idx);
+  }));
+}
+
+function escapeHtml(s){ return String(s).replace(/[&<>\\\"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":"&#39;"})[c]); }
+
+// Details / Calendar view
+let currentSubjectIndex = null;
+let currentMonth = null; // 0-11
+let currentYear = null;
+
+function openDetails(i){
+  const now = new Date();
+  currentSubjectIndex = i; currentMonth = now.getMonth(); currentYear = now.getFullYear();
+  showDetails(i, currentMonth, currentYear);
+}
+
+function clearDetails(){
+  currentSubjectIndex = null; document.getElementById('detailsTitle').textContent = 'Select a subject';
+  document.getElementById('detailsBody').innerHTML = 'Click a subject to view the calendar and history for a month.';
+}
+
+function showDetails(i, month, year){
+  const s = subjects[i];
+  document.getElementById('detailsTitle').textContent = s.name;
+  const body = document.getElementById('detailsBody');
+  body.innerHTML = '';
+
+  // header with month nav
+  const header = document.createElement('div'); header.className='calHeader';
+  const left = document.createElement('div'); left.innerHTML = `<strong>${monthName(month)} ${year}</strong>`;
+  const right = document.createElement('div');
+  const prev = document.createElement('button'); prev.textContent='◀'; prev.className='btn icon'; prev.onclick = ()=>{ changeMonth(-1); };
+  const next = document.createElement('button'); next.textContent='▶'; next.className='btn icon'; next.onclick = ()=>{ changeMonth(1); };
+  right.appendChild(prev); right.appendChild(next);
+  header.appendChild(left); header.appendChild(right);
+
+  body.appendChild(header);
+
+  // calendar grid
+  const grid = document.createElement('div'); grid.className='calGrid';
+  // day names
+  ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].forEach(d=>{ const dn=document.createElement('div'); dn.className='dayName'; dn.textContent=d; grid.appendChild(dn); });
+
+  // compute start day and days in month
+  const first = new Date(year, month, 1); const startDay = first.getDay();
+  const daysInMonth = new Date(year, month+1, 0).getDate();
+
+  // fill blanks
+  for(let i=0;i<startDay;i++){ const el=document.createElement('div'); el.className='dayCell empty'; grid.appendChild(el); }
+
+  // map history by date for quick lookup
+  const map = new Map(); (s.history||[]).forEach(h=> map.set(h.date, h.type));
+
+  for(let d=1; d<=daysInMonth; d++){
+    const dateStr = `${year.toString().padStart(4,'0')}-${String(month+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+    const cel = document.createElement('div'); cel.className='dayCell';
+    const top = document.createElement('div'); top.className='dateNum'; top.textContent = d;
+    const bot = document.createElement('div'); bot.style.textAlign='right';
+
+    const type = map.get(dateStr);
+    if(type){
+      const dot = document.createElement('span'); dot.className = 'statusDot ' + (type==='present'?'statusPresent':(type==='absent'?'statusAbsent':'statusNo'));
+      bot.appendChild(dot);
+    }
+
+    cel.appendChild(top); cel.appendChild(bot);
+
+    // click to open quick mark menu
+    cel.onclick = ()=>{ openMarkMenu(i, dateStr); };
+    grid.appendChild(cel);
+  }
+
+  body.appendChild(grid);
+
+  // history list full
+  const hTitle = document.createElement('div'); hTitle.style.marginTop='10px'; hTitle.innerHTML = '<strong>Recent history</strong>';
+  body.appendChild(hTitle);
+  const hist = document.createElement('div'); hist.className='historyList';
+  (s.history||[]).slice(-30).reverse().forEach(h=>{
+    const c = document.createElement('div'); c.className='chip'; c.innerHTML = `<span class="statusDot ${h.type==='present'?'statusPresent':(h.type==='absent'?'statusAbsent':'statusNo')}"></span><span>${h.date} — ${h.type}</span>`;
+    hist.appendChild(c);
+  });
+  body.appendChild(hist);
+}
+
+function changeMonth(delta){ currentMonth += delta; if(currentMonth<0){ currentMonth=11; currentYear--; } if(currentMonth>11){ currentMonth=0; currentYear++; } showDetails(currentSubjectIndex,currentMonth,currentYear); }
+function monthName(m){ return ['January','February','March','April','May','June','July','August','September','October','November','December'][m]; }
+
+// small popup in details to mark a specific date
+function openMarkMenu(subjectIndex, dateStr){
+  // simple prompt for now (keeps code compact). Better: custom floating menu.
+  const choice = prompt('Mark ' + subjects[subjectIndex].name + ' on ' + dateStr + "\nEnter: present / absent / no (leave blank to cancel)");
+  if(choice==null) return; const val = (choice||'').trim().toLowerCase(); if(!['present','absent','no'].includes(val)) { alert('Invalid type. Use present, absent or no'); return; }
+  markForDate(subjectIndex, dateStr, val);
+}
+
+// UI wiring
+document.getElementById('addBtn').addEventListener('click', addSubject);
+document.getElementById('clearAll').addEventListener('click', clearAll);
+document.getElementById('subjectName').addEventListener('keydown', (e)=>{ if(e.key==='Enter') addSubject(); });
+
+// initial reconcile in case older items did not have history
+subjects.forEach(s=>{ if(!s.history) s.history = []; recalcCounts(s); });
+renderSubjects();
+
+// expose a few functions for inline onclicks
+window.quickMark = quickMark; window.deleteSubject = deleteSubject; window.resetSubject = resetSubject; window.openDetails = openDetails; window.markForDate = markForDate;
+
+</script>
+</body>
+</html>
